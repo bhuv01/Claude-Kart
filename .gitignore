@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Docker
+.docker/
+
+# Kubernetes secrets (never commit real secrets)
+# k8s/**/*-secret-real.yaml
+
+# OpenBao / Vault
+vault-keys.txt
+openbao-keys.json
+
+# Test coverage
+coverage/
+.nyc_output/

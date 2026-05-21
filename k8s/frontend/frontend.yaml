@@ -1,0 +1,201 @@
+---
+# Frontend ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: claude-kart-frontend
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: frontend
+data:
+  VITE_API_BASE_URL: "http://claude-kart-backend.claude-kart.svc.cluster.local:3001"
+  VITE_APP_NAME: "Claude-Kart"
+  VITE_APP_VERSION: "1.0.0"
+  # For port-forward testing:
+  # kubectl port-forward svc/claude-kart-frontend 3000:3000 -n claude-kart
+  # kubectl port-forward svc/claude-kart-backend 3001:3001 -n claude-kart
+---
+# Nginx ConfigMap for SPA routing
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-nginx-config
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: claude-kart-frontend
+    app.kubernetes.io/part-of: claude-kart
+data:
+  nginx.conf: |
+    server {
+        listen 3000;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # SPA fallback
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+
+        # API proxy to backend
+        location /api/ {
+            proxy_pass http://claude-kart-backend.claude-kart.svc.cluster.local:3001;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 10s;
+            proxy_read_timeout 30s;
+        }
+
+        # Health check
+        location /health {
+            return 200 'ok';
+            add_header Content-Type text/plain;
+        }
+
+        # Static asset caching
+        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2)$ {
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
+
+        gzip on;
+        gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript;
+    }
+---
+# Frontend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claude-kart-frontend
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: claude-kart-frontend
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/version: "1.0.0"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: claude-kart-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: claude-kart-frontend
+        app.kubernetes.io/name: claude-kart-frontend
+        app.kubernetes.io/part-of: claude-kart
+    spec:
+      serviceAccountName: claude-kart-frontend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+      containers:
+        - name: frontend
+          image: ghcr.io/bhuv01/claude-kart-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: frontend-config
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: nginx.conf
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: frontend-nginx-config
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - claude-kart-frontend
+                topologyKey: kubernetes.io/hostname
+---
+# Frontend Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: claude-kart-frontend
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: claude-kart-frontend
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: claude-kart-frontend
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+---
+# Frontend HPA
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: claude-kart-frontend-hpa
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: frontend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: claude-kart-frontend
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

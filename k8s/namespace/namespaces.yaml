@@ -1,0 +1,18 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claude-kart
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    env: production
+    managed-by: argocd
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claude-kart-vault
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: secrets
+    managed-by: argocd

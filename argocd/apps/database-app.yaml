@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: claude-kart-database
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: claude-kart
+  source:
+    repoURL: https://github.com/bhuv01/Claude-Kart.git
+    targetRevision: HEAD
+    path: k8s/database
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: claude-kart
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      jsonPointers:
+        - /spec/volumeClaimTemplates

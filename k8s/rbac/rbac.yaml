@@ -1,0 +1,98 @@
+---
+# ServiceAccount: Frontend
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-kart-frontend
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: frontend
+---
+# ServiceAccount: Backend
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-kart-backend
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: backend
+---
+# ServiceAccount: Database
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-kart-database
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+---
+# ServiceAccount: OpenBao
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-kart-openbao
+  namespace: claude-kart-vault
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: secrets
+---
+# Role: backend can read configmaps and secrets in claude-kart namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: claude-kart-backend-role
+  namespace: claude-kart
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: claude-kart-backend-rolebinding
+  namespace: claude-kart
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: claude-kart-backend-role
+subjects:
+  - kind: ServiceAccount
+    name: claude-kart-backend
+    namespace: claude-kart
+---
+# ClusterRole: OpenBao token review (for k8s auth method)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: claude-kart-openbao-auth
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: claude-kart-openbao-auth-binding
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: claude-kart-openbao-auth
+subjects:
+  - kind: ServiceAccount
+    name: claude-kart-openbao
+    namespace: claude-kart-vault

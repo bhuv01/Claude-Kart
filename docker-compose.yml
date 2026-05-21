@@ -1,0 +1,84 @@
+version: "3.9"
+
+# Claude-Kart Local Development Stack
+# Usage: docker compose up -d
+# Frontend: http://localhost:3000
+# Backend:  http://localhost:3001
+# OpenBao:  http://localhost:8200
+# Postgres: localhost:5432
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: claudekart-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: claudekart
+      POSTGRES_USER: claudekart
+      POSTGRES_PASSWORD: devpassword
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./k8s/database/postgres.yaml:/docker-entrypoint-initdb.d/init-ref.yaml:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "claudekart"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  openbao:
+    image: openbao/openbao:2.0.3
+    container_name: claudekart-openbao
+    restart: unless-stopped
+    command: bao server -dev -dev-root-token-id=dev-root-token
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: dev-root-token
+      BAO_ADDR: http://0.0.0.0:8200
+      BAO_LOG_LEVEL: info
+    ports:
+      - "8200:8200"
+    cap_add:
+      - IPC_LOCK
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: claudekart-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: claudekart
+      DB_USER: claudekart
+      DB_PASSWORD: devpassword
+      JWT_SECRET: dev-jwt-secret-min-32-chars-long!!
+      VAULT_ADDR: http://openbao:8200
+      VAULT_TOKEN: dev-root-token
+      CORS_ORIGINS: http://localhost:3000
+      LOG_LEVEL: debug
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./backend/src:/app/src:ro
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: claudekart-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres-data:

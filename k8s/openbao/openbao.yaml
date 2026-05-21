@@ -1,0 +1,176 @@
+---
+# OpenBao ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-config
+  namespace: claude-kart-vault
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: secrets
+data:
+  bao.hcl: |
+    ui = true
+    log_level = "info"
+
+    storage "file" {
+      path = "/bao/data"
+    }
+
+    listener "tcp" {
+      address     = "0.0.0.0:8200"
+      tls_disable = "true"
+      # NOTE: TLS disabled for on-prem dev/learning.
+      # Enable TLS in production with proper certs.
+    }
+
+    api_addr     = "http://0.0.0.0:8200"
+    cluster_addr = "http://0.0.0.0:8201"
+
+    # Kubernetes Auth Method will be enabled via init job
+    # secret/claude-kart/db     -> postgres credentials
+    # secret/claude-kart/app    -> app secrets (jwt, api keys)
+---
+# OpenBao StatefulSet
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openbao
+  namespace: claude-kart-vault
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: secrets
+spec:
+  serviceName: openbao-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openbao
+  template:
+    metadata:
+      labels:
+        app: openbao
+        app.kubernetes.io/name: openbao
+        app.kubernetes.io/part-of: claude-kart
+    spec:
+      serviceAccountName: claude-kart-openbao
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        fsGroup: 1000
+      containers:
+        - name: openbao
+          image: openbao/openbao:2.0.3
+          imagePullPolicy: IfNotPresent
+          command:
+            - bao
+            - server
+            - -config=/bao/config/bao.hcl
+          ports:
+            - name: http
+              containerPort: 8200
+              protocol: TCP
+            - name: cluster
+              containerPort: 8201
+              protocol: TCP
+          env:
+            - name: BAO_ADDR
+              value: "http://127.0.0.1:8200"
+            - name: BAO_API_ADDR
+              value: "http://$(POD_IP):8200"
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: BAO_LOG_LEVEL
+              value: "info"
+            - name: BAO_LOG_FORMAT
+              value: "json"
+          volumeMounts:
+            - name: config
+              mountPath: /bao/config
+            - name: data
+              mountPath: /bao/data
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true&uninitcode=204&sealedcode=204
+              port: 8200
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true
+              port: 8200
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          securityContext:
+            capabilities:
+              add:
+                - IPC_LOCK
+      volumes:
+        - name: config
+          configMap:
+            name: openbao-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/part-of: claude-kart
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# OpenBao Service (ClusterIP)
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao
+  namespace: claude-kart-vault
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: secrets
+spec:
+  type: ClusterIP
+  selector:
+    app: openbao
+  ports:
+    - name: http
+      port: 8200
+      targetPort: 8200
+    - name: cluster
+      port: 8201
+      targetPort: 8201
+---
+# OpenBao Headless Service (for StatefulSet DNS)
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao-headless
+  namespace: claude-kart-vault
+  labels:
+    app.kubernetes.io/name: openbao
+    app.kubernetes.io/part-of: claude-kart
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app: openbao
+  ports:
+    - name: http
+      port: 8200
+      targetPort: 8200
+    - name: cluster
+      port: 8201
+      targetPort: 8201

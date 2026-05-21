@@ -1,0 +1,72 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: claude-kart
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: claude-kart
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "Claude-Kart E-Commerce Platform - Enterprise On-Prem Deployment"
+
+  sourceRepos:
+    - https://github.com/bhuv01/Claude-Kart.git
+
+  destinations:
+    - namespace: claude-kart
+      server: https://kubernetes.default.svc
+    - namespace: claude-kart-vault
+      server: https://kubernetes.default.svc
+    - namespace: argocd
+      server: https://kubernetes.default.svc
+
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: "*"
+    - group: apps
+      kind: "*"
+    - group: batch
+      kind: "*"
+    - group: networking.k8s.io
+      kind: "*"
+    - group: policy
+      kind: "*"
+    - group: rbac.authorization.k8s.io
+      kind: "*"
+    - group: autoscaling
+      kind: "*"
+
+  roles:
+    - name: admin
+      description: Full admin access to claude-kart project
+      policies:
+        - p, proj:claude-kart:admin, applications, *, claude-kart/*, allow
+      groups:
+        - claude-kart-admins
+
+    - name: readonly
+      description: Read-only access to claude-kart project
+      policies:
+        - p, proj:claude-kart:readonly, applications, get, claude-kart/*, allow
+      groups:
+        - claude-kart-viewers
+
+  syncWindows:
+    - kind: allow
+      schedule: "* * * * *"
+      duration: 24h
+      applications:
+        - "*"
+      manualSync: true
+
+  orphanedResources:
+    warn: true

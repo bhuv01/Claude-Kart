@@ -1,0 +1,305 @@
+---
+# PostgreSQL ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+data:
+  POSTGRES_DB: "claudekart"
+  POSTGRES_USER: "claudekart"
+  PGDATA: "/var/lib/postgresql/data/pgdata"
+  # Init SQL script
+  init.sql: |
+    -- Claude-Kart Database Schema
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+    -- Users table
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      email VARCHAR(255) UNIQUE NOT NULL,
+      name VARCHAR(255) NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(50) DEFAULT 'customer',
+      avatar_url TEXT,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+
+    -- Categories
+    CREATE TABLE IF NOT EXISTS categories (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name VARCHAR(100) NOT NULL,
+      slug VARCHAR(100) UNIQUE NOT NULL,
+      icon VARCHAR(50),
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+
+    -- Products table
+    CREATE TABLE IF NOT EXISTS products (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name VARCHAR(255) NOT NULL,
+      slug VARCHAR(255) UNIQUE NOT NULL,
+      description TEXT,
+      price DECIMAL(10,2) NOT NULL,
+      original_price DECIMAL(10,2),
+      stock INTEGER DEFAULT 0,
+      category_id UUID REFERENCES categories(id),
+      images JSONB DEFAULT '[]',
+      tags TEXT[],
+      rating DECIMAL(3,2) DEFAULT 0,
+      review_count INTEGER DEFAULT 0,
+      featured BOOLEAN DEFAULT false,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+
+    -- Cart table
+    CREATE TABLE IF NOT EXISTS cart_items (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+      product_id UUID REFERENCES products(id) ON DELETE CASCADE,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT NOW(),
+      UNIQUE(user_id, product_id)
+    );
+
+    -- Orders table
+    CREATE TABLE IF NOT EXISTS orders (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      user_id UUID REFERENCES users(id),
+      status VARCHAR(50) DEFAULT 'pending',
+      total DECIMAL(10,2) NOT NULL,
+      items JSONB NOT NULL,
+      shipping_address JSONB,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+
+    -- Seed categories
+    INSERT INTO categories (name, slug, icon) VALUES
+      ('Electronics', 'electronics', '💻'),
+      ('Clothing', 'clothing', '👕'),
+      ('Home & Garden', 'home-garden', '🏡'),
+      ('Sports', 'sports', '⚽'),
+      ('Books', 'books', '📚')
+    ON CONFLICT (slug) DO NOTHING;
+
+    -- Seed products
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Wireless Headphones Pro', 'wireless-headphones-pro',
+      'Premium noise-cancelling wireless headphones with 40hr battery life.',
+      2999.00, 4999.00, 50,
+      (SELECT id FROM categories WHERE slug='electronics'),
+      4.8, 1240, true
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='wireless-headphones-pro');
+
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Mechanical Keyboard RGB', 'mechanical-keyboard-rgb',
+      'Compact TKL mechanical keyboard with customizable RGB backlight.',
+      3499.00, 4200.00, 30,
+      (SELECT id FROM categories WHERE slug='electronics'),
+      4.6, 890, true
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='mechanical-keyboard-rgb');
+
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Running Shoes Ultra', 'running-shoes-ultra',
+      'Lightweight performance running shoes for all terrains.',
+      1899.00, 2500.00, 80,
+      (SELECT id FROM categories WHERE slug='sports'),
+      4.5, 567, false
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='running-shoes-ultra');
+
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Smart Watch Series X', 'smart-watch-series-x',
+      'Health tracking smartwatch with AMOLED display and 7-day battery.',
+      8999.00, 12000.00, 25,
+      (SELECT id FROM categories WHERE slug='electronics'),
+      4.7, 2100, true
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='smart-watch-series-x');
+
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Yoga Mat Premium', 'yoga-mat-premium',
+      'Extra thick non-slip yoga mat with alignment lines.',
+      799.00, 1200.00, 120,
+      (SELECT id FROM categories WHERE slug='sports'),
+      4.4, 340, false
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='yoga-mat-premium');
+
+    INSERT INTO products (name, slug, description, price, original_price, stock, category_id, rating, review_count, featured)
+    SELECT
+      'Linen Casual Shirt', 'linen-casual-shirt',
+      'Breathable linen shirt perfect for summer.',
+      599.00, 899.00, 200,
+      (SELECT id FROM categories WHERE slug='clothing'),
+      4.3, 220, false
+    WHERE NOT EXISTS (SELECT 1 FROM products WHERE slug='linen-casual-shirt');
+
+    -- Seed demo user (password: demo1234)
+    INSERT INTO users (email, name, password_hash, role)
+    VALUES ('demo@claudekart.com', 'Demo User', '$2b$10$YourHashHere', 'customer')
+    ON CONFLICT (email) DO NOTHING;
+---
+# PostgreSQL Secret (placeholder — in production inject from OpenBao)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+  annotations:
+    # In production: use OpenBao Agent Injector to populate this
+    openbao.org/role: "claude-kart-backend"
+    openbao.org/secret-path: "secret/claude-kart/db"
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: "changeme-use-openbao-in-prod"
+---
+# PostgreSQL StatefulSet
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: claude-kart
+    spec:
+      serviceAccountName: claude-kart-database
+      securityContext:
+        fsGroup: 999
+        runAsUser: 999
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: PGDATA
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - claudekart
+                - -d
+                - claudekart
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - claudekart
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: postgres-config
+            items:
+              - key: init.sql
+                path: init.sql
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+        labels:
+          app.kubernetes.io/part-of: claude-kart
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# PostgreSQL Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: claude-kart
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: claude-kart
+    app.kubernetes.io/component: database
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+# PostgreSQL Headless Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  namespace: claude-kart
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
