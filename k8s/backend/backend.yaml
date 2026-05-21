@@ -78,7 +78,7 @@ spec:
         fsGroup: 1001
       containers:
         - name: backend
-          image: ghcr.io/bhuv01/claude-kart-backend:latest
+          image: manneykapoor/claude-kart-backend:latest
           imagePullPolicy: Always
           ports:
             - name: http

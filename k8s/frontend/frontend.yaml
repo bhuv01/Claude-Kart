@@ -101,7 +101,7 @@ spec:
         fsGroup: 101
       containers:
         - name: frontend
-          image: ghcr.io/bhuv01/claude-kart-frontend:latest
+          image: manneykapoor/claude-kart-frontend:latest
           imagePullPolicy: Always
           ports:
             - name: http

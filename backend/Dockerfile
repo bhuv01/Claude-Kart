@@ -1,14 +1,11 @@
 FROM node:20-alpine AS base
 WORKDIR /app
 
-# Install deps separately for layer caching
-COPY package.json package-lock.json* ./
-RUN npm ci --only=production && npm cache clean --force
+COPY package.json ./
+RUN npm install --omit=dev && npm cache clean --force
 
-# Copy source
 COPY src/ ./src/
 
-# Non-root user
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodeapp -u 1001 -G nodejs
 USER nodeapp
